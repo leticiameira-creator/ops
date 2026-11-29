@@ -1,0 +1,297 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    color-scheme: dark;
+  }
+
+  html,
+  body {
+    background-color: #060608;
+    color: #f4f4f5;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  }
+
+  * {
+    border-color: rgba(255, 255, 255, 0.08);
+  }
+}
+
+.font-mono {
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes voiceWave {
+  0%,
+  100% {
+    transform: scaleY(0.35);
+    opacity: 0.65;
+  }
+  50% {
+    transform: scaleY(1);
+    opacity: 1;
+  }
+}
+
+.animate-voice-wave {
+  animation: voiceWave 0.9s ease-in-out infinite;
+  transform-origin: center;
+}
+
+@keyframes loginFadeUp {
+  0% {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-login-fade-up {
+  animation: loginFadeUp 0.65s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes loginShake {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  20% {
+    transform: translateX(-7px);
+  }
+  40% {
+    transform: translateX(6px);
+  }
+  60% {
+    transform: translateX(-5px);
+  }
+  80% {
+    transform: translateX(3px);
+  }
+}
+
+.animate-login-shake {
+  animation: loginShake 0.42s cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+}
+
+@keyframes loginNebulaA {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(-28px, 18px, 0) scale(1.08);
+  }
+}
+
+@keyframes loginNebulaB {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(24px, -22px, 0) scale(1.1);
+  }
+}
+
+.animate-login-nebula-a {
+  animation: loginNebulaA 18s ease-in-out infinite;
+}
+
+.animate-login-nebula-b {
+  animation: loginNebulaB 22s ease-in-out infinite;
+}
+
+@keyframes loginGradientFlow {
+  0% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+  100% {
+    background-position: 0% 50%;
+  }
+}
+
+.animate-login-gradient {
+  background-size: 200% 200%;
+  animation: loginGradientFlow 6s ease infinite;
+}
+
+@keyframes cosmicTwinkleFast {
+  0% {
+    opacity: 0.15;
+  }
+  100% {
+    opacity: 0.65;
+  }
+}
+
+@keyframes cosmicTwinkleSlow {
+  0% {
+    opacity: 0.15;
+  }
+  100% {
+    opacity: 0.65;
+  }
+}
+
+@keyframes cosmicShoot {
+  0%,
+  78% {
+    opacity: 0;
+    transform: translate3d(120px, -70px, 0) rotate(-28deg) scaleX(0.6);
+  }
+  81% {
+    opacity: 0.75;
+  }
+  89% {
+    opacity: 0;
+    transform: translate3d(-260px, 145px, 0) rotate(-28deg) scaleX(1.1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(-260px, 145px, 0) rotate(-28deg) scaleX(1.1);
+  }
+}
+
+@keyframes cosmicAuroraA {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(-36px, -14px, 0);
+  }
+}
+
+@keyframes cosmicAuroraB {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(32px, 12px, 0);
+  }
+}
+
+@keyframes cosmicMtnBack {
+  0% {
+    transform: translate3d(-18px, 0, 0);
+  }
+  100% {
+    transform: translate3d(18px, 0, 0);
+  }
+}
+
+@keyframes cosmicMtnMid {
+  0% {
+    transform: translate3d(28px, 0, 0);
+  }
+  100% {
+    transform: translate3d(-28px, 0, 0);
+  }
+}
+
+@keyframes cosmicMtnFront {
+  0% {
+    transform: translate3d(-14px, 0, 0);
+  }
+  100% {
+    transform: translate3d(14px, 0, 0);
+  }
+}
+
+@keyframes cosmicMistDrift {
+  0% {
+    transform: translate3d(-32px, 0, 0);
+  }
+  100% {
+    transform: translate3d(32px, 0, 0);
+  }
+}
+
+.animate-cosmic-twinkle-fast {
+  animation: cosmicTwinkleFast 6s ease-in-out infinite alternate;
+  will-change: opacity;
+}
+
+.animate-cosmic-twinkle-slow {
+  animation: cosmicTwinkleSlow 9s ease-in-out infinite alternate;
+  will-change: opacity;
+}
+
+.animate-cosmic-shoot {
+  animation: cosmicShoot 14s linear infinite;
+  will-change: transform, opacity;
+}
+
+.animate-cosmic-aurora-a {
+  animation: cosmicAuroraA 28s ease-in-out infinite alternate;
+  will-change: transform;
+}
+
+.animate-cosmic-aurora-b {
+  animation: cosmicAuroraB 28s ease-in-out infinite alternate;
+  will-change: transform;
+}
+
+.animate-cosmic-mtn-back {
+  animation: cosmicMtnBack 55s ease-in-out infinite alternate;
+  will-change: transform;
+}
+
+.animate-cosmic-mtn-mid {
+  animation: cosmicMtnMid 40s ease-in-out infinite alternate;
+  will-change: transform;
+}
+
+.animate-cosmic-mtn-front {
+  animation: cosmicMtnFront 30s ease-in-out infinite alternate;
+  will-change: transform;
+}
+
+.animate-cosmic-mist {
+  animation: cosmicMistDrift 36s ease-in-out infinite alternate;
+  will-change: transform;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-cosmic-twinkle-fast,
+  .animate-cosmic-twinkle-slow,
+  .animate-cosmic-shoot,
+  .animate-cosmic-aurora-a,
+  .animate-cosmic-aurora-b,
+  .animate-cosmic-mtn-back,
+  .animate-cosmic-mtn-mid,
+  .animate-cosmic-mtn-front,
+  .animate-cosmic-mist,
+  .animate-login-nebula-a,
+  .animate-login-nebula-b,
+  .animate-login-gradient,
+  .animate-login-fade-up {
+    animation: none !important;
+  }
+}
+
+/* Scrollbar minimalista Matte Dark */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: #0a0a0b;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #27272a;
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #3f3f46;
+}
