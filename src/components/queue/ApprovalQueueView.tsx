@@ -129,6 +129,7 @@ export function ApprovalQueueView({
   const [channelName, setChannelName] = useState("");
   const [scheduledFor, setScheduledFor] = useState("");
   const [feedbackNotes, setFeedbackNotes] = useState("");
+  const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
   const [mobileView, setMobileView] = useState<"list" | "detail">("list");
   const [busyAction, setBusyAction] = useState<
     "approve" | "regenerate" | "reject" | "save" | null
@@ -141,6 +142,7 @@ export function ApprovalQueueView({
   const feedbackInputRef = useRef<HTMLTextAreaElement | null>(null);
   const mp4InputRef = useRef<HTMLInputElement | null>(null);
   const localPriceOverridesRef = useRef<Record<string, number | null>>({});
+  const lastSyncedJobIdRef = useRef<string | null>(null);
 
   const filteredJobs = useMemo(() => {
     let list = jobs;
@@ -165,7 +167,14 @@ export function ApprovalQueueView({
   }, [filteredJobs, selectedId]);
 
   useEffect(() => {
-    if (!selectedJob) return;
+    if (!selectedJob) {
+      lastSyncedJobIdRef.current = null;
+      return;
+    }
+    if (selectedJob.id === lastSyncedJobIdRef.current) {
+      return;
+    }
+    lastSyncedJobIdRef.current = selectedJob.id;
     setSelectedId(selectedJob.id);
     setTitle(selectedJob.title);
     setDescription(selectedJob.description);
@@ -185,6 +194,7 @@ export function ApprovalQueueView({
     setChannelName(selectedJob.channel?.name ?? selectedJob.channel_name ?? "");
     setScheduledFor(toDatetimeLocalValue(selectedJob.scheduled_for));
     setFeedbackNotes(selectedJob.feedback_notes ?? "");
+    setHasUnsavedChanges(false);
   }, [selectedJob]);
 
   const handleSelectJob = useCallback((jobId: string) => {
@@ -261,6 +271,7 @@ export function ApprovalQueueView({
       }
       localPriceOverridesRef.current[selectedJob.id] = parsedPrice;
       setPriceText(formatPriceInput(parsedPrice));
+      setHasUnsavedChanges(false);
       await reloadJobs();
       pushToast({
         title: "Metadados atualizados",
@@ -341,6 +352,8 @@ export function ApprovalQueueView({
       const data = (await res.json()) as { message?: string; error?: string };
       if (!res.ok) throw new Error(data.error ?? "Falha ao aprovar item");
 
+      localPriceOverridesRef.current[selectedJob.id] = parsedPrice;
+      setHasUnsavedChanges(false);
       await reloadJobs();
       pushToast({
         title: scheduledFor ? "Aprovado e agendado!" : "Aprovado e publicado!",
@@ -1028,6 +1041,11 @@ export function ApprovalQueueView({
                       {selectedJob.sub_id}
                     </span>
                   ) : null}
+                  {hasUnsavedChanges ? (
+                    <span className="rounded bg-amber-500/15 border border-amber-500/30 px-1.5 py-0.5 text-[10px] font-medium text-amber-300">
+                      Não salvo
+                    </span>
+                  ) : null}
                 </>
               ) : null}
             </div>
@@ -1098,6 +1116,8 @@ export function ApprovalQueueView({
                         subId={subId || selectedJob.sub_id}
                         product={selectedJob.product}
                         playToggleSignal={playToggleSignal}
+                        updatedAt={selectedJob.updated_at}
+                        downloadHref={mp4DownloadHref}
                       />
                       {selectedJob.video_url ? (
                         <p className="w-full max-w-[290px] text-[11px] font-mono text-[#71717A] text-center break-all">
@@ -1268,7 +1288,10 @@ export function ApprovalQueueView({
                     <Input
                       id="job-title"
                       value={title}
-                      onChange={(e) => setTitle(e.target.value)}
+                      onChange={(e) => {
+                        setTitle(e.target.value);
+                        setHasUnsavedChanges(true);
+                      }}
                     />
                   </div>
 
@@ -1283,7 +1306,10 @@ export function ApprovalQueueView({
                       id="job-desc"
                       rows={4}
                       value={description}
-                      onChange={(e) => setDescription(e.target.value)}
+                      onChange={(e) => {
+                        setDescription(e.target.value);
+                        setHasUnsavedChanges(true);
+                      }}
                     />
                   </div>
 
@@ -1297,7 +1323,10 @@ export function ApprovalQueueView({
                     <Input
                       id="job-tags"
                       value={tagsText}
-                      onChange={(e) => setTagsText(e.target.value)}
+                      onChange={(e) => {
+                        setTagsText(e.target.value);
+                        setHasUnsavedChanges(true);
+                      }}
                       placeholder="#achadinhosshopee, #oferta, #shorts"
                     />
                   </div>
@@ -1314,7 +1343,10 @@ export function ApprovalQueueView({
                         <Input
                           id="job-aff"
                           value={affiliateLink}
-                          onChange={(e) => setAffiliateLink(e.target.value)}
+                          onChange={(e) => {
+                            setAffiliateLink(e.target.value);
+                            setHasUnsavedChanges(true);
+                          }}
                           className="min-w-0 font-mono text-xs text-[#10B981]"
                         />
                         <Button
@@ -1342,7 +1374,10 @@ export function ApprovalQueueView({
                       <Input
                         id="job-subid"
                         value={subId}
-                        onChange={(e) => setSubId(e.target.value)}
+                        onChange={(e) => {
+                          setSubId(e.target.value);
+                          setHasUnsavedChanges(true);
+                        }}
                         className="font-mono text-xs text-[#F4F4F5]"
                       />
                     </div>
@@ -1359,7 +1394,10 @@ export function ApprovalQueueView({
                         type="text"
                         inputMode="decimal"
                         value={priceText}
-                        onChange={(e) => setPriceText(e.target.value)}
+                        onChange={(e) => {
+                          setPriceText(e.target.value);
+                          setHasUnsavedChanges(true);
+                        }}
                         placeholder="Ex: 89,90"
                         className="font-mono text-xs text-[#10B981]"
                       />
@@ -1378,7 +1416,10 @@ export function ApprovalQueueView({
                         <Select
                           id="job-channel"
                           value={channelName}
-                          onChange={(e) => setChannelName(e.target.value)}
+                          onChange={(e) => {
+                            setChannelName(e.target.value);
+                            setHasUnsavedChanges(true);
+                          }}
                         >
                           {channelOptions.map((name) => (
                             <option key={name} value={name}>
@@ -1390,7 +1431,10 @@ export function ApprovalQueueView({
                         <Input
                           id="job-channel"
                           value={channelName}
-                          onChange={(e) => setChannelName(e.target.value)}
+                          onChange={(e) => {
+                            setChannelName(e.target.value);
+                            setHasUnsavedChanges(true);
+                          }}
                           placeholder="Nome do canal"
                         />
                       )}
@@ -1408,7 +1452,10 @@ export function ApprovalQueueView({
                         id="job-schedule"
                         type="datetime-local"
                         value={scheduledFor}
-                        onChange={(e) => setScheduledFor(e.target.value)}
+                        onChange={(e) => {
+                          setScheduledFor(e.target.value);
+                          setHasUnsavedChanges(true);
+                        }}
                         className="font-mono text-xs"
                       />
                     </div>
@@ -1426,7 +1473,10 @@ export function ApprovalQueueView({
                       id="job-feedback"
                       rows={2}
                       value={feedbackNotes}
-                      onChange={(e) => setFeedbackNotes(e.target.value)}
+                      onChange={(e) => {
+                        setFeedbackNotes(e.target.value);
+                        setHasUnsavedChanges(true);
+                      }}
                       placeholder="Ex: Ajustar gancho inicial e corrigir legenda do preço"
                     />
                   </div>

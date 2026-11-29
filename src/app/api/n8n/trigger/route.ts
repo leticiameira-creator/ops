@@ -49,6 +49,7 @@ const approvePayloadSchema = z.object({
   tags: z.array(z.string()).optional(),
   affiliate_short_link: z.string().nullable().optional(),
   sub_id: z.string().nullable().optional(),
+  price_min: z.union([z.number(), z.string(), z.null()]).optional(),
   channel_id: z.string().min(1).optional(),
   channel_name: z.string().min(1).optional(),
   scheduled_for: z.string().nullable().optional(),

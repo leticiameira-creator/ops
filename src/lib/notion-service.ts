@@ -36,10 +36,17 @@ interface CacheEntry<T> {
   expiresAt: number;
 }
 
+interface NotionStatusSchema {
+  key: string;
+  type: "status" | "select";
+  options: string[];
+}
+
 interface NotionCacheState {
   products?: CacheEntry<ShopeeProduct[]>;
   videos?: CacheEntry<VideoJob[]>;
   channels?: CacheEntry<Channel[]>;
+  videosStatusSchema?: CacheEntry<NotionStatusSchema | null>;
   inflightProducts?: Promise<ShopeeProduct[]>;
   inflightVideos?: Promise<VideoJob[]>;
   inflightChannels?: Promise<Channel[]>;
@@ -75,6 +82,7 @@ export function invalidateNotionCache(
   if (scope === "videos" || scope === "all") {
     delete cache.videos;
     delete cache.inflightVideos;
+    delete cache.videosStatusSchema;
   }
   if (scope === "channels" || scope === "all") {
     delete cache.channels;
@@ -407,6 +415,142 @@ const VIDEO_STATUS_TO_NOTION: Record<VideoJobStatus, string> = {
   rejected: "rejeitado",
   failed: "rejeitado",
 };
+
+const VIDEO_STATUS_SYNONYMS: Record<VideoJobStatus, string[]> = {
+  published: [
+    "publicado",
+    "published",
+    "postado",
+    "concluido",
+    "aprovado",
+    "done",
+  ],
+  approved: ["aprovado", "approved", "agendado", "publicado", "concluido"],
+  rendering: [
+    "renderizando",
+    "rendering",
+    "em andamento",
+    "em progresso",
+    "in progress",
+    "processando",
+    "refacao",
+    "pendente",
+  ],
+  pending_approval: [
+    "pendente",
+    "pending",
+    "pending_approval",
+    "aguardando aprovacao",
+    "nao iniciada",
+    "not started",
+    "em revisao",
+  ],
+  queued: ["na fila", "queued", "pendente", "nao iniciada", "not started"],
+  rejected: [
+    "rejeitado",
+    "rejected",
+    "descartado",
+    "cancelado",
+    "arquivado",
+  ],
+  failed: ["falhou", "failed", "erro", "rejeitado", "pendente"],
+};
+
+async function getVideosStatusSchema(): Promise<NotionStatusSchema | null> {
+  const env = getServerEnv();
+  if (!env.notionDbVideosId || !env.notionApiKey) {
+    return null;
+  }
+
+  const cache = getCacheState();
+  const now = Date.now();
+  if (cache.videosStatusSchema && cache.videosStatusSchema.expiresAt > now) {
+    return cache.videosStatusSchema.data;
+  }
+
+  try {
+    const notion = getNotionClient();
+    const db = await notion.databases.retrieve({
+      database_id: env.notionDbVideosId,
+    });
+    if (!("properties" in db)) {
+      return null;
+    }
+
+    const entries = Object.entries(db.properties);
+    const statusEntry =
+      entries.find(
+        ([key, prop]) =>
+          normalizePropKey(key) === "status" &&
+          (prop.type === "status" || prop.type === "select"),
+      ) ??
+      entries.find(([, prop]) => prop.type === "status") ??
+      null;
+
+    if (!statusEntry) {
+      cache.videosStatusSchema = { data: null, expiresAt: now + CACHE_TTL_MS };
+      return null;
+    }
+
+    const [key, prop] = statusEntry;
+    let schema: NotionStatusSchema | null = null;
+    if (prop.type === "status") {
+      schema = {
+        key,
+        type: "status",
+        options: prop.status.options.map((o) => o.name).filter(Boolean),
+      };
+    } else if (prop.type === "select") {
+      schema = {
+        key,
+        type: "select",
+        options: prop.select.options.map((o) => o.name).filter(Boolean),
+      };
+    }
+
+    cache.videosStatusSchema = {
+      data: schema,
+      expiresAt: now + CACHE_TTL_MS,
+    };
+    return schema;
+  } catch {
+    return null;
+  }
+}
+
+async function resolveNotionVideoStatusProperty(
+  target: VideoJobStatus,
+): Promise<{
+  key: string;
+  value: { status: { name: string } } | { select: { name: string } };
+}> {
+  const schema = await getVideosStatusSchema();
+  if (schema && schema.options.length > 0) {
+    const synonyms = VIDEO_STATUS_SYNONYMS[target] ?? [];
+    let matched: string | undefined;
+
+    for (const synonym of synonyms) {
+      matched = schema.options.find(
+        (opt) => normalizePropKey(opt) === synonym,
+      );
+      if (matched) break;
+    }
+
+    const chosen = matched ?? schema.options[0];
+    return {
+      key: schema.key,
+      value:
+        schema.type === "select"
+          ? { select: { name: chosen } }
+          : { status: { name: chosen } },
+    };
+  }
+
+  return {
+    key: "Status",
+    value: { status: { name: VIDEO_STATUS_TO_NOTION[target] } },
+  };
+}
 
 function normalizePlatform(raw: string): ChannelPlatform {
   return raw.trim().toLowerCase().includes("instagram")
@@ -1238,13 +1382,13 @@ export async function createVideoJob(
       ? postImageUrl ?? input.thumbnail_url ?? input.video_url ?? ""
       : input.video_url ?? input.thumbnail_url ?? "";
 
-  const notionStatusName = input.status
-    ? VIDEO_STATUS_TO_NOTION[input.status]
-    : "pendente";
+  const statusField = await resolveNotionVideoStatusProperty(
+    input.status ?? "pending_approval",
+  );
 
   const baseProperties: CreatePageParameters["properties"] = {
     Titulo: { title: toRichTextChunks(input.title) },
-    Status: { status: { name: notionStatusName } },
+    [statusField.key]: statusField.value,
     Tipo: { select: { name: mediaType === "imagem" ? "Imagem" : "Vídeo" } },
     Plataforma: {
       multi_select: toNotionPlatforms(
@@ -1437,13 +1581,16 @@ export async function updateVideoJob(
   }
 
   const notion = getNotionClient();
+  let retrievedPage: PageObjectResponse | null = null;
   let pageProps: PageObjectResponse["properties"] | null = null;
   try {
     const retrieved = await notion.pages.retrieve({ page_id: id });
     if (isFullPage(retrieved)) {
+      retrievedPage = retrieved;
       pageProps = retrieved.properties;
     }
   } catch {
+    retrievedPage = null;
     pageProps = null;
   }
 
@@ -1459,9 +1606,8 @@ export async function updateVideoJob(
     properties[titleKey] = { title: toRichTextChunks(patch.title) };
   }
   if (patch.status !== undefined) {
-    properties.Status = {
-      status: { name: VIDEO_STATUS_TO_NOTION[patch.status] },
-    };
+    const statusField = await resolveNotionVideoStatusProperty(patch.status);
+    properties[statusField.key] = statusField.value;
   }
   if (patch.platforms !== undefined || patch.channel_name !== undefined) {
     properties.Plataforma = {
@@ -1556,6 +1702,53 @@ export async function updateVideoJob(
   }
 
   invalidateNotionCache("videos");
+
+  if (
+    patch.price_min !== undefined &&
+    patch.price_min !== null &&
+    retrievedPage
+  ) {
+    const linkedItemId = extractText(
+      getProp(retrievedPage, "ID do Produto"),
+    ).trim();
+    if (linkedItemId) {
+      try {
+        const linkedProduct = await getProductById(linkedItemId);
+        if (linkedProduct) {
+          const productPage = await notion.pages.retrieve({
+            page_id: linkedProduct.notion_page_id,
+          });
+          if (isFullPage(productPage)) {
+            const prodPriceEntry = findPagePropertyEntry(
+              productPage.properties,
+              ["Preço", "Preco", "Preco Min", "Preço Min", "Price"],
+              /^pre[cç]o|^price/i,
+            );
+            if (prodPriceEntry) {
+              const [prodPriceKey, prodPriceProp] = prodPriceEntry;
+              const prodUpdate: UpdatePageParameters["properties"] = {};
+              if (prodPriceProp.type === "number") {
+                prodUpdate[prodPriceKey] = { number: patch.price_min };
+              } else if (prodPriceProp.type === "rich_text") {
+                prodUpdate[prodPriceKey] = {
+                  rich_text: toRichTextChunks(String(patch.price_min)),
+                };
+              }
+              if (Object.keys(prodUpdate).length > 0) {
+                await notion.pages.update({
+                  page_id: linkedProduct.notion_page_id,
+                  properties: prodUpdate,
+                });
+                invalidateNotionCache("products");
+              }
+            }
+          }
+        }
+      } catch {
+        // Não bloqueia salvamento do vídeo caso Produtos não permita atualizar preço
+      }
+    }
+  }
 
   if (isFullPage(updated)) {
     const mapped = mapNotionPageToVideo(updated);

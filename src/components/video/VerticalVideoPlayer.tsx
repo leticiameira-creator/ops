@@ -1,7 +1,17 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
-import { Loader2, Pause, Play, Sparkles, Volume2, VolumeX } from "lucide-react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import {
+  AlertTriangle,
+  Download,
+  Loader2,
+  Pause,
+  Play,
+  RefreshCw,
+  Sparkles,
+  Volume2,
+  VolumeX,
+} from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { ProductImage } from "@/components/ui/ProductImage";
 import { cn, formatBRL } from "@/lib/utils";
@@ -17,6 +27,39 @@ interface VerticalVideoPlayerProps {
   product?: ShopeeProduct | null;
   compact?: boolean;
   playToggleSignal?: number;
+  updatedAt?: string | null;
+  downloadHref?: string | null;
+}
+
+function appendVideoCacheBuster(
+  url: string | null,
+  updatedAt: string | null | undefined,
+  reloadAttempt: number,
+): string | null {
+  if (!url) return null;
+  const trimmed = url.trim();
+  if (!trimmed) return null;
+
+  try {
+    const parsed = new URL(trimmed);
+    if (!parsed.searchParams.has("v") && updatedAt) {
+      const ts = new Date(updatedAt).getTime();
+      parsed.searchParams.set(
+        "v",
+        Number.isFinite(ts) && ts > 0 ? String(ts) : updatedAt,
+      );
+    }
+    if (reloadAttempt > 0) {
+      parsed.searchParams.set("r", String(reloadAttempt));
+    }
+    return parsed.toString();
+  } catch {
+    const sep = trimmed.includes("?") ? "&" : "?";
+    if (reloadAttempt > 0) {
+      return `${trimmed}${sep}r=${reloadAttempt}`;
+    }
+    return trimmed;
+  }
 }
 
 function isPlayableVideoUrl(url: string | null): boolean {
@@ -52,10 +95,13 @@ export function VerticalVideoPlayer({
   product,
   compact = false,
   playToggleSignal = 0,
+  updatedAt = null,
+  downloadHref = null,
 }: VerticalVideoPlayerProps) {
   const isRealHttpVideo = isPlayableVideoUrl(videoUrl);
 
   const [videoFailed, setVideoFailed] = useState(false);
+  const [reloadAttempt, setReloadAttempt] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
   const [isMuted, setIsMuted] = useState(true);
   const [progress, setProgress] = useState(28);
@@ -64,12 +110,17 @@ export function VerticalVideoPlayer({
 
   useEffect(() => {
     setVideoFailed(false);
+    setReloadAttempt(0);
     setIsPlaying(false);
     setProgress(28);
-  }, [videoUrl, title]);
+  }, [videoUrl]);
 
   const isRendering = status === "rendering" || status === "queued";
-  const showNativeVideo = isRealHttpVideo && !videoFailed && !isRendering;
+  const showNativeVideo = isRealHttpVideo && !videoFailed;
+  const effectiveVideoSrc = useMemo(
+    () => appendVideoCacheBuster(videoUrl, updatedAt, reloadAttempt),
+    [videoUrl, updatedAt, reloadAttempt],
+  );
 
   useEffect(() => {
     if (playToggleSignal === lastSignalRef.current) return;
@@ -104,16 +155,56 @@ export function VerticalVideoPlayer({
         compact ? "max-w-[240px]" : "max-w-[290px]",
       )}
     >
-      {showNativeVideo ? (
-        <video
-          ref={videoRef}
-          src={videoUrl!}
-          poster={thumbnailUrl ?? undefined}
-          controls
-          playsInline
-          onError={() => setVideoFailed(true)}
-          className="h-full w-full object-cover bg-black"
-        />
+      {showNativeVideo && effectiveVideoSrc ? (
+        <>
+          <video
+            key={effectiveVideoSrc}
+            ref={videoRef}
+            src={effectiveVideoSrc}
+            poster={thumbnailUrl ?? undefined}
+            controls
+            playsInline
+            preload="metadata"
+            onError={() => setVideoFailed(true)}
+            className="h-full w-full object-cover bg-black"
+          />
+          {isRendering ? (
+            <div className="pointer-events-none absolute top-2.5 left-2.5 z-10 inline-flex items-center gap-1.5 rounded-full border border-amber-500/35 bg-black/75 px-2.5 py-1 text-[10px] font-medium text-amber-300">
+              <Loader2 className="h-3 w-3 animate-spin shrink-0" />
+              <span>Atualizando renderização...</span>
+            </div>
+          ) : null}
+        </>
+      ) : isRealHttpVideo && videoFailed ? (
+        <div className="relative flex h-full w-full flex-col items-center justify-center gap-3 p-4 text-center bg-[#0A0A0B]">
+          <AlertTriangle className="h-6 w-6 text-amber-400" />
+          <p className="text-xs font-medium text-[#E4E4E7] leading-snug">
+            Não foi possível carregar o vídeo no player.
+          </p>
+          <div className="flex flex-col gap-2 w-full max-w-[200px]">
+            <button
+              type="button"
+              onClick={() => {
+                setVideoFailed(false);
+                setReloadAttempt((n) => n + 1);
+              }}
+              className="inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-lg border border-fuchsia-500/35 bg-[#14141d] px-3 text-xs font-medium text-[#F4F4F5] hover:border-fuchsia-500/60 transition-colors"
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+              Recarregar vídeo
+            </button>
+            {downloadHref ? (
+              <a
+                href={downloadHref}
+                download
+                className="inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-lg border border-white/[0.08] bg-[#121218] px-3 text-xs font-medium text-[#E4E4E7] hover:border-white/[0.16] hover:text-[#F4F4F5] transition-colors"
+              >
+                <Download className="h-3.5 w-3.5" />
+                Baixar Vídeo (MP4)
+              </a>
+            ) : null}
+          </div>
+        </div>
       ) : (
         <div className="relative flex h-full w-full flex-col justify-between p-3.5 select-none">
           {/* Background */}
