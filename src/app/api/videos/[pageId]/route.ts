@@ -32,11 +32,37 @@ const patchVideoSchema = z.object({
   tags: z.union([z.array(z.string()), z.string()]).optional(),
   affiliate_short_link: z.string().nullable().optional(),
   sub_id: z.string().nullable().optional(),
+  price_min: z.union([z.number(), z.string(), z.null()]).optional(),
   feedback_notes: z.string().nullable().optional(),
   video_url: z.string().nullable().optional(),
   scheduled_for: z.string().nullable().optional(),
   published_at: z.string().nullable().optional(),
 });
+
+function normalizePricePatch(
+  raw: number | string | null | undefined,
+): number | null | undefined {
+  if (raw === undefined) return undefined;
+  if (raw === null) return null;
+  if (typeof raw === "number") {
+    return Number.isFinite(raw) && raw >= 0
+      ? Number(raw.toFixed(2))
+      : undefined;
+  }
+
+  const cleaned = raw
+    .replace(/R\$/gi, "")
+    .replace(/\s+/g, "")
+    .trim();
+  if (!cleaned) return null;
+
+  const normalized = cleaned.includes(",")
+    ? cleaned.replace(/\./g, "").replace(",", ".")
+    : cleaned;
+  const parsed = Number(normalized);
+  if (!Number.isFinite(parsed) || parsed < 0) return undefined;
+  return Number(parsed.toFixed(2));
+}
 
 export async function PATCH(
   request: NextRequest,
@@ -58,11 +84,12 @@ export async function PATCH(
     );
   }
 
-  const { action, tags, status, ...rest } = parsed.data;
+  const { action, tags, status, price_min, ...rest } = parsed.data;
   const normalizedStatus =
     status !== undefined
       ? VIDEO_STATUS_PATCH_MAP[status.trim().toLowerCase()]
       : undefined;
+  const normalizedPriceMin = normalizePricePatch(price_min);
 
   if (status !== undefined && !normalizedStatus) {
     return NextResponse.json(
@@ -115,6 +142,9 @@ export async function PATCH(
       ...rest,
       ...(normalizedStatus !== undefined ? { status: normalizedStatus } : {}),
       ...(normalizedTags !== undefined ? { tags: normalizedTags } : {}),
+      ...(normalizedPriceMin !== undefined
+        ? { price_min: normalizedPriceMin }
+        : {}),
     });
 
     if (!updated) {

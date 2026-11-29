@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
+  ArrowLeft,
   ArrowRight,
   CalendarClock,
   CheckCircle2,
@@ -52,6 +53,27 @@ type QueueFilter =
   | "all";
 
 const MAX_UPLOAD_BYTES = 100 * 1024 * 1024;
+
+function parsePriceInput(raw: string): number | null {
+  const cleaned = raw
+    .replace(/R\$/gi, "")
+    .replace(/\s+/g, "")
+    .trim();
+  if (!cleaned) return null;
+  const normalized = cleaned.includes(",")
+    ? cleaned.replace(/\./g, "").replace(",", ".")
+    : cleaned;
+  const parsed = Number(normalized);
+  if (!Number.isFinite(parsed) || parsed < 0) return null;
+  return Number(parsed.toFixed(2));
+}
+
+function formatPriceInput(val: number | null | undefined): string {
+  if (typeof val !== "number" || !Number.isFinite(val) || val <= 0) {
+    return "";
+  }
+  return val.toFixed(2).replace(".", ",");
+}
 
 const FILTER_OPTIONS: Array<{ value: QueueFilter; label: string }> = [
   { value: "pending_approval", label: "Pendente" },
@@ -103,9 +125,11 @@ export function ApprovalQueueView({
   const [tagsText, setTagsText] = useState("");
   const [affiliateLink, setAffiliateLink] = useState("");
   const [subId, setSubId] = useState("");
+  const [priceText, setPriceText] = useState("");
   const [channelName, setChannelName] = useState("");
   const [scheduledFor, setScheduledFor] = useState("");
   const [feedbackNotes, setFeedbackNotes] = useState("");
+  const [mobileView, setMobileView] = useState<"list" | "detail">("list");
   const [busyAction, setBusyAction] = useState<
     "approve" | "regenerate" | "reject" | "save" | null
   >(null);
@@ -116,6 +140,7 @@ export function ApprovalQueueView({
 
   const feedbackInputRef = useRef<HTMLTextAreaElement | null>(null);
   const mp4InputRef = useRef<HTMLInputElement | null>(null);
+  const localPriceOverridesRef = useRef<Record<string, number | null>>({});
 
   const filteredJobs = useMemo(() => {
     let list = jobs;
@@ -149,10 +174,27 @@ export function ApprovalQueueView({
       selectedJob.affiliate_short_link ?? selectedJob.product?.offer_link ?? "",
     );
     setSubId(selectedJob.sub_id ?? "");
+    const hasOverride = Object.prototype.hasOwnProperty.call(
+      localPriceOverridesRef.current,
+      selectedJob.id,
+    );
+    const resolvedPrice = hasOverride
+      ? localPriceOverridesRef.current[selectedJob.id]
+      : (selectedJob.price_min ?? selectedJob.product?.price_min ?? null);
+    setPriceText(formatPriceInput(resolvedPrice));
     setChannelName(selectedJob.channel?.name ?? selectedJob.channel_name ?? "");
     setScheduledFor(toDatetimeLocalValue(selectedJob.scheduled_for));
     setFeedbackNotes(selectedJob.feedback_notes ?? "");
   }, [selectedJob]);
+
+  const handleSelectJob = useCallback((jobId: string) => {
+    setSelectedId(jobId);
+    setMobileView("detail");
+    if (typeof window !== "undefined") {
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      document.querySelector("main")?.scrollTo({ top: 0 });
+    }
+  }, []);
 
   const reloadJobs = useCallback(async () => {
     const res = await fetch("/api/videos?status=all", {
@@ -187,6 +229,7 @@ export function ApprovalQueueView({
     if (!selectedJob) return;
     setBusyAction("save");
     try {
+      const parsedPrice = parsePriceInput(priceText);
       const res = await fetch(
         `/api/videos/${encodeURIComponent(selectedJob.id)}`,
         {
@@ -198,13 +241,26 @@ export function ApprovalQueueView({
             tags: parseTags(tagsText),
             affiliate_short_link: affiliateLink.trim() || null,
             sub_id: subId.trim() || null,
+            price_min: parsedPrice,
             channel_name: channelName.trim() || selectedJob.channel_name,
             feedback_notes: feedbackNotes.trim() || null,
             scheduled_for: toIsoSchedule(scheduledFor),
           }),
         },
       );
-      if (!res.ok) throw new Error("Erro ao salvar metadados no Notion.");
+      if (!res.ok) {
+        const errData = (await res.json().catch(() => ({}))) as {
+          error?: string;
+          message?: string;
+        };
+        throw new Error(
+          errData.error ||
+            errData.message ||
+            "Erro ao salvar metadados no Notion.",
+        );
+      }
+      localPriceOverridesRef.current[selectedJob.id] = parsedPrice;
+      setPriceText(formatPriceInput(parsedPrice));
       await reloadJobs();
       pushToast({
         title: "Metadados atualizados",
@@ -224,6 +280,7 @@ export function ApprovalQueueView({
     channelName,
     description,
     feedbackNotes,
+    priceText,
     pushToast,
     reloadJobs,
     scheduledFor,
@@ -239,6 +296,7 @@ export function ApprovalQueueView({
     try {
       const parsedTags = parseTags(tagsText);
       const isoSchedule = toIsoSchedule(scheduledFor);
+      const parsedPrice = parsePriceInput(priceText);
 
       const patchRes = await fetch(
         `/api/videos/${encodeURIComponent(selectedJob.id)}`,
@@ -251,6 +309,7 @@ export function ApprovalQueueView({
             tags: parsedTags,
             affiliate_short_link: affiliateLink.trim() || null,
             sub_id: subId.trim() || null,
+            price_min: parsedPrice,
             channel_name: channelName.trim() || selectedJob.channel_name,
             feedback_notes: feedbackNotes.trim() || null,
             scheduled_for: isoSchedule,
@@ -273,6 +332,7 @@ export function ApprovalQueueView({
             tags: parsedTags,
             affiliate_short_link: affiliateLink.trim() || null,
             sub_id: subId.trim() || null,
+            price_min: parsedPrice,
             channel_name: channelName.trim() || selectedJob.channel_name,
             scheduled_for: isoSchedule,
           },
@@ -301,6 +361,7 @@ export function ApprovalQueueView({
     channelName,
     description,
     feedbackNotes,
+    priceText,
     pushToast,
     reloadJobs,
     scheduledFor,
@@ -389,6 +450,9 @@ export function ApprovalQueueView({
 
       setJobs((prev) => prev.filter((j) => j.id !== removedId));
       setSelectedId(nextInFilter?.id ?? null);
+      if (!nextInFilter) {
+        setMobileView("list");
+      }
       await refreshSummary();
       pushToast({
         title: "Vídeo descartado",
@@ -616,6 +680,17 @@ export function ApprovalQueueView({
       return;
     }
 
+    const hasOverride = Object.prototype.hasOwnProperty.call(
+      localPriceOverridesRef.current,
+      selectedJob.id,
+    );
+    const effectivePrice =
+      parsePriceInput(priceText) ??
+      (hasOverride ? localPriceOverridesRef.current[selectedJob.id] : null) ??
+      selectedJob.price_min ??
+      selectedJob.product?.price_min ??
+      null;
+
     setFinalizingVideo(true);
     try {
       const res = await fetch("/api/videos/finalize", {
@@ -624,7 +699,7 @@ export function ApprovalQueueView({
         body: JSON.stringify({
           subId: targetSubId,
           roteiro: description.trim(),
-          priceMin: selectedJob.product?.price_min ?? null,
+          priceMin: effectivePrice,
         }),
       });
 
@@ -683,6 +758,12 @@ export function ApprovalQueueView({
     selectedJob?.product?.image_url ??
     null;
   const selectedHasMp4 = isMp4VideoUrl(selectedJob?.video_url);
+  const cleanVideoBaseUrl = selectedJob?.video_url?.split("?")[0] ?? "";
+  const mp4DownloadHref = cleanVideoBaseUrl
+    ? `/api/videos/download?url=${encodeURIComponent(cleanVideoBaseUrl)}&filename=${encodeURIComponent(
+        (subId || selectedJob?.sub_id || selectedJob?.title || "video").trim(),
+      )}`
+    : null;
   const cleanedFlowPrompt = cleanFlowPrompt(feedbackNotes);
 
   const channelOptions = useMemo(() => {
@@ -694,10 +775,10 @@ export function ApprovalQueueView({
   }, [channels, channelName]);
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 min-w-0 max-w-full overflow-x-hidden">
       {/* Header + Abas de Filtro */}
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
+      <div className="flex flex-wrap items-start justify-between gap-3 min-w-0">
+        <div className="min-w-0">
           <h1 className="text-lg sm:text-xl font-semibold tracking-tight text-[#F4F4F5]">
             Aprovações
             <span
@@ -710,8 +791,8 @@ export function ApprovalQueueView({
           </p>
         </div>
 
-        <div className="flex flex-col items-start sm:items-end gap-2">
-          <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-col items-start sm:items-end gap-2 min-w-0 max-w-full">
+          <div className="flex flex-wrap items-center gap-2 max-w-full">
             {/* Filtro de mídia */}
             <div className="inline-flex items-center gap-0.5 rounded-lg border border-white/[0.08] bg-[#0c0c13]/82 p-0.5">
               {[
@@ -722,7 +803,10 @@ export function ApprovalQueueView({
                 <button
                   key={tab.value}
                   type="button"
-                  onClick={() => setMediaFilter(tab.value)}
+                  onClick={() => {
+                    setMediaFilter(tab.value);
+                    setMobileView("list");
+                  }}
                   className={cn(
                     "rounded-md px-2.5 py-1 text-xs font-medium transition-colors",
                     mediaFilter === tab.value
@@ -743,7 +827,7 @@ export function ApprovalQueueView({
             </div>
           </div>
 
-          <div className="flex flex-wrap gap-1.5">
+          <div className="flex flex-wrap gap-1.5 max-w-full">
             {FILTER_OPTIONS.map((opt) => {
               const scopedJobs =
                 mediaFilter === "all"
@@ -762,7 +846,10 @@ export function ApprovalQueueView({
                 <button
                   key={opt.value}
                   type="button"
-                  onClick={() => setStatusFilter(opt.value)}
+                  onClick={() => {
+                    setStatusFilter(opt.value);
+                    setMobileView("list");
+                  }}
                   className={cn(
                     "rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors",
                     statusFilter === opt.value
@@ -781,10 +868,15 @@ export function ApprovalQueueView({
         </div>
       </div>
 
-      {/* Layout Split-Pane */}
-      <div className="flex flex-col lg:flex-row gap-5 items-start">
+      {/* Layout Split-Pane (Desktop) / Master-Detail (Mobile) */}
+      <div className="flex flex-col lg:flex-row gap-5 items-start min-w-0 max-w-full">
         {/* Coluna Esquerda (320px): Lista da Fila */}
-        <div className="w-full lg:w-[320px] shrink-0 rounded-xl border border-white/[0.08] bg-[#0c0c13]/82 overflow-hidden">
+        <div
+          className={cn(
+            "w-full lg:w-[320px] min-w-0 shrink-0 rounded-xl border border-white/[0.08] bg-[#0c0c13]/82 overflow-hidden",
+            mobileView === "detail" ? "hidden lg:block" : "block",
+          )}
+        >
           <div className="flex items-center justify-between border-b border-white/[0.06] px-3.5 py-2.5">
             <div className="flex items-center gap-2">
               <Clapperboard className="h-3.5 w-3.5 text-fuchsia-400" />
@@ -831,7 +923,7 @@ export function ApprovalQueueView({
                   <button
                     key={job.id}
                     type="button"
-                    onClick={() => setSelectedId(job.id)}
+                    onClick={() => handleSelectJob(job.id)}
                     className={cn(
                       "w-full text-left rounded-lg border p-3 transition-colors space-y-2",
                       active
@@ -888,8 +980,40 @@ export function ApprovalQueueView({
         </div>
 
         {/* Coluna Direita: Estúdio de Revisão */}
-        <div className="flex-1 min-w-0 w-full rounded-xl border border-white/[0.08] bg-[#0c0c13]/82 overflow-hidden flex flex-col">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.06] px-5 py-3">
+        <div
+          className={cn(
+            "flex-1 min-w-0 w-full max-w-full rounded-xl border border-white/[0.08] bg-[#0c0c13]/82 overflow-hidden flex-col",
+            mobileView === "list" ? "hidden lg:flex" : "flex",
+          )}
+        >
+          {/* Barra fixa de retorno no Mobile Master-Detail */}
+          <div className="sticky top-0 z-20 flex lg:hidden items-center justify-between gap-2 border-b border-white/[0.08] bg-[#0c0c13]/95 px-3.5 py-2.5">
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={() => setMobileView("list")}
+              className="gap-1.5"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              Voltar para a Fila
+            </Button>
+
+            {selectedJob ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => void handleSaveDraft()}
+                disabled={busyAction !== null}
+              >
+                <Save className="h-3.5 w-3.5" />
+                Salvar rascunho
+              </Button>
+            ) : null}
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.06] px-3.5 sm:px-5 py-3">
             <div className="flex items-center gap-2 min-w-0">
               <h2 className="text-sm font-semibold text-[#F4F4F5]">
                 Estúdio de Revisão
@@ -940,9 +1064,9 @@ export function ApprovalQueueView({
             </div>
           ) : (
             <>
-              <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 p-5">
+              <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 sm:gap-6 p-3.5 sm:p-5 min-w-0">
                 {/* Preview Vertical 9:16 + Fluxo Híbrido Google Flow */}
-                <div className="xl:col-span-5 flex flex-col items-center space-y-3">
+                <div className="xl:col-span-5 min-w-0 flex flex-col items-center space-y-3">
                   <input
                     ref={mp4InputRef}
                     type="file"
@@ -976,28 +1100,45 @@ export function ApprovalQueueView({
                         playToggleSignal={playToggleSignal}
                       />
                       {selectedJob.video_url ? (
-                        <p className="text-[11px] font-mono text-[#71717A] text-center break-all">
+                        <p className="w-full max-w-[290px] text-[11px] font-mono text-[#71717A] text-center break-all">
                           {selectedJob.video_url}
                         </p>
                       ) : null}
                       <div className="w-full max-w-[290px] space-y-2">
-                        <Button
-                          type="button"
-                          variant="secondary"
-                          size="sm"
-                          disabled={uploadingMp4 || finalizingVideo}
-                          onClick={() => mp4InputRef.current?.click()}
-                          className="w-full"
-                        >
-                          {uploadingMp4 ? (
-                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                          ) : (
-                            <Upload className="h-3.5 w-3.5" />
-                          )}
-                          {uploadingMp4
-                            ? "Enviando MP4..."
-                            : "Substituir MP4 do Flow"}
-                        </Button>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            size="sm"
+                            disabled={uploadingMp4 || finalizingVideo}
+                            onClick={() => mp4InputRef.current?.click()}
+                            className="w-full"
+                          >
+                            {uploadingMp4 ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" />
+                            ) : (
+                              <Upload className="h-3.5 w-3.5 shrink-0" />
+                            )}
+                            <span className="truncate">
+                              {uploadingMp4
+                                ? "Enviando MP4..."
+                                : "Substituir MP4 do Flow"}
+                            </span>
+                          </Button>
+
+                          {mp4DownloadHref ? (
+                            <a
+                              href={mp4DownloadHref}
+                              download
+                              className="inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-lg border border-white/[0.07] bg-[#121218]/90 px-3 text-xs font-medium text-[#E4E4E7] hover:border-fuchsia-500/30 hover:bg-[#181822] hover:text-[#F4F4F5] transition-colors"
+                            >
+                              <Download className="h-3.5 w-3.5 shrink-0" />
+                              <span className="truncate">
+                                Baixar Vídeo (MP4)
+                              </span>
+                            </a>
+                          ) : null}
+                        </div>
 
                         <Button
                           type="button"
@@ -1079,16 +1220,16 @@ export function ApprovalQueueView({
                 </div>
 
                 {/* Painel de Metadados */}
-                <div className="xl:col-span-7 space-y-3.5">
+                <div className="xl:col-span-7 min-w-0 space-y-3.5">
                   {/* Caixa dedicada: Prompt Google Flow (Notas Refacao) */}
-                  <div className="rounded-xl border border-white/[0.10] bg-[#0A0A0B] p-3.5 space-y-2">
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2">
-                        <Sparkles className="h-3.5 w-3.5 text-[#F97316]" />
+                  <div className="rounded-xl border border-white/[0.10] bg-[#0A0A0B] p-3.5 space-y-2 min-w-0">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <Sparkles className="h-3.5 w-3.5 text-[#F97316] shrink-0" />
                         <span className="text-xs font-semibold text-[#F4F4F5]">
                           Prompt Google Flow
                         </span>
-                        <span className="rounded border border-white/[0.08] bg-[#18181B] px-1.5 py-0.5 font-mono text-[10px] text-[#71717A]">
+                        <span className="rounded border border-white/[0.08] bg-[#18181B] px-1.5 py-0.5 font-mono text-[10px] text-[#71717A] shrink-0">
                           Notas Refacao
                         </span>
                       </div>
@@ -1097,7 +1238,7 @@ export function ApprovalQueueView({
                         type="button"
                         variant="secondary"
                         size="sm"
-                        className="h-7 px-2.5 text-xs"
+                        className="h-7 px-2.5 text-xs shrink-0"
                         disabled={!cleanedFlowPrompt}
                         onClick={() =>
                           void handleCopy(
@@ -1111,7 +1252,7 @@ export function ApprovalQueueView({
                       </Button>
                     </div>
 
-                    <p className="whitespace-pre-wrap font-mono text-xs leading-relaxed text-[#E4E4E7] rounded-lg border border-white/[0.06] bg-[#111113] p-2.5 min-h-[52px]">
+                    <p className="whitespace-pre-wrap break-words font-mono text-xs leading-relaxed text-[#E4E4E7] rounded-lg border border-white/[0.06] bg-[#111113] p-2.5 min-h-[52px]">
                       {cleanedFlowPrompt ||
                         "Nenhum prompt gravado em Notas Refacao ainda."}
                     </p>
@@ -1161,20 +1302,20 @@ export function ApprovalQueueView({
                     />
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                    <div className="sm:col-span-2 space-y-1.5">
+                  <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5 min-w-0">
+                    <div className="sm:col-span-2 space-y-1.5 min-w-0">
                       <label
                         htmlFor="job-aff"
                         className="text-xs font-medium text-[#A1A1AA]"
                       >
                         Link de Afiliado
                       </label>
-                      <div className="flex gap-1.5">
+                      <div className="flex gap-1.5 min-w-0">
                         <Input
                           id="job-aff"
                           value={affiliateLink}
                           onChange={(e) => setAffiliateLink(e.target.value)}
-                          className="font-mono text-xs text-[#10B981]"
+                          className="min-w-0 font-mono text-xs text-[#10B981]"
                         />
                         <Button
                           type="button"
@@ -1191,7 +1332,7 @@ export function ApprovalQueueView({
                       </div>
                     </div>
 
-                    <div className="space-y-1.5">
+                    <div className="space-y-1.5 min-w-0">
                       <label
                         htmlFor="job-subid"
                         className="text-xs font-medium text-[#A1A1AA]"
@@ -1203,6 +1344,24 @@ export function ApprovalQueueView({
                         value={subId}
                         onChange={(e) => setSubId(e.target.value)}
                         className="font-mono text-xs text-[#F4F4F5]"
+                      />
+                    </div>
+
+                    <div className="space-y-1.5 min-w-0">
+                      <label
+                        htmlFor="job-price"
+                        className="text-xs font-medium text-[#A1A1AA]"
+                      >
+                        Preço (R$)
+                      </label>
+                      <Input
+                        id="job-price"
+                        type="text"
+                        inputMode="decimal"
+                        value={priceText}
+                        onChange={(e) => setPriceText(e.target.value)}
+                        placeholder="Ex: 89,90"
+                        className="font-mono text-xs text-[#10B981]"
                       />
                     </div>
                   </div>
@@ -1275,7 +1434,7 @@ export function ApprovalQueueView({
               </div>
 
               {/* Barra de Decisão Fixa */}
-              <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-white/[0.06] bg-[#09090d]/85 px-5 py-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-white/[0.06] bg-[#09090d]/85 px-3.5 sm:px-5 py-3.5">
                 <div className="flex flex-wrap items-center gap-2.5 flex-1">
                   <Button
                     variant="primary"

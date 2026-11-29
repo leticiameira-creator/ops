@@ -57,14 +57,14 @@ export function TopKpiBar() {
   }, [isHome, setHermesOpen]);
 
   return (
-    <header className="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-white/[0.06] bg-[#09090d]/90 px-4 sm:px-6 lg:px-8">
+    <header className="flex flex-wrap sm:flex-nowrap min-h-14 sm:h-14 w-full max-w-full shrink-0 items-center justify-between gap-x-2 gap-y-1.5 border-b border-white/[0.06] bg-[#09090d]/90 px-3 py-2 sm:py-0 sm:px-6 lg:px-8 overflow-x-hidden">
       {/* Esquerda: Menu mobile + Breadcrumb / Título */}
-      <div className="flex items-center gap-3 min-w-0">
+      <div className="flex items-center gap-2 sm:gap-3 min-w-0 shrink">
         <button
           type="button"
           onClick={() => setMobileNavOpen(true)}
           aria-label="Abrir navegação"
-          className="lg:hidden rounded-lg border border-white/[0.07] bg-[#0e0e14] p-1.5 text-[#A1A1AA] hover:text-[#F4F4F5]"
+          className="lg:hidden shrink-0 rounded-lg border border-white/[0.07] bg-[#0e0e14] p-1.5 text-[#A1A1AA] hover:text-[#F4F4F5]"
         >
           <Menu className="h-4 w-4" />
         </button>
@@ -79,10 +79,10 @@ export function TopKpiBar() {
       </div>
 
       {/* Direita: KPIs compactos + ⌘K nas rotas secundárias */}
-      <div className="flex items-center gap-2 shrink-0 overflow-x-auto py-1">
+      <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 max-w-full overflow-x-auto py-0.5">
         <Link
           href="/canais"
-          className="hidden sm:flex items-center gap-1.5 rounded-lg border border-white/[0.08] bg-[#0c0c13]/82 px-2.5 py-1 text-xs hover:border-fuchsia-500/30 transition-colors"
+          className="hidden sm:flex shrink-0 whitespace-nowrap items-center gap-1.5 rounded-lg border border-white/[0.08] bg-[#0c0c13]/82 px-2.5 py-1 text-xs hover:border-fuchsia-500/30 transition-colors"
         >
           <Tv2 className="h-3.5 w-3.5 text-[#71717A]" />
           <span className="text-[11px] text-[#A1A1AA] hidden md:inline">
@@ -95,7 +95,7 @@ export function TopKpiBar() {
 
         <Link
           href="/radar"
-          className="flex items-center gap-1.5 rounded-lg border border-white/[0.08] bg-[#0c0c13]/82 px-2.5 py-1 text-xs hover:border-fuchsia-500/30 transition-colors"
+          className="flex shrink-0 whitespace-nowrap items-center gap-1.5 rounded-lg border border-white/[0.08] bg-[#0c0c13]/82 px-2 sm:px-2.5 py-1 text-xs hover:border-fuchsia-500/30 transition-colors"
         >
           <Flame className="h-3.5 w-3.5 text-[#F97316]" />
           <span className="text-[11px] text-[#A1A1AA] hidden md:inline">
@@ -108,7 +108,7 @@ export function TopKpiBar() {
 
         <Link
           href="/fila"
-          className="flex items-center gap-1.5 rounded-lg border border-white/[0.08] bg-[#0c0c13]/82 px-2.5 py-1 text-xs hover:border-fuchsia-500/30 transition-colors"
+          className="flex shrink-0 whitespace-nowrap items-center gap-1.5 rounded-lg border border-white/[0.08] bg-[#0c0c13]/82 px-2 sm:px-2.5 py-1 text-xs hover:border-fuchsia-500/30 transition-colors"
         >
           <Clock3 className="h-3.5 w-3.5 text-[#A1A1AA]" />
           <span className="text-[11px] text-[#A1A1AA] hidden md:inline">
@@ -124,7 +124,7 @@ export function TopKpiBar() {
           </span>
         </Link>
 
-        <div className="hidden md:flex items-center gap-1.5 rounded-lg border border-[#10B981]/25 bg-[#10B981]/10 px-2.5 py-1 text-xs">
+        <div className="hidden md:flex shrink-0 whitespace-nowrap items-center gap-1.5 rounded-lg border border-[#10B981]/25 bg-[#10B981]/10 px-2.5 py-1 text-xs">
           <Coins className="h-3.5 w-3.5 text-[#10B981]" />
           <span className="text-[11px] text-[#A1A1AA] hidden xl:inline">
             Comissão Est.
@@ -140,7 +140,7 @@ export function TopKpiBar() {
             type="button"
             onClick={() => setHermesOpen((prev) => !prev)}
             className={cn(
-              "inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors",
+              "inline-flex shrink-0 whitespace-nowrap items-center gap-1.5 rounded-lg border px-2 sm:px-2.5 py-1 text-xs font-medium transition-colors",
               hermesOpen
                 ? "border-fuchsia-500/40 bg-[#121218] text-[#F4F4F5]"
                 : "border-white/[0.08] bg-[#0c0c13]/82 text-[#A1A1AA] hover:border-fuchsia-500/30 hover:text-[#F4F4F5]",

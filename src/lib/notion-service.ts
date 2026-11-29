@@ -503,6 +503,13 @@ function mapNotionPageToVideo(page: PageObjectResponse): VideoJob {
   const description = extractText(getProp(page, "Roteiro"));
   const mediaUrl = extractText(getProp(page, "URL Midia")) || null;
   const feedbackNotes = extractText(getProp(page, "Notas Refacao")) || null;
+  const priceProp =
+    getProp(page, "Preco", "Preço", "Preco Min", "Preço Min", "Price") ??
+    Object.entries(page.properties).find(([key]) =>
+      /^pre[cç]o|^price/i.test(key),
+    )?.[1];
+  const rawVideoPrice = parseNotionNumber(priceProp);
+  const priceMin = rawVideoPrice > 0 ? rawVideoPrice : null;
   const tagsProp = getProp(page, "Hashtags");
   const tags =
     tagsProp?.type === "multi_select"
@@ -529,6 +536,7 @@ function mapNotionPageToVideo(page: PageObjectResponse): VideoJob {
     tags,
     affiliate_short_link: affiliateShortLink,
     sub_id: subId,
+    price_min: priceMin,
     feedback_notes: feedbackNotes,
     scheduled_for: null,
     published_at: status === "published" ? page.last_edited_time : null,
@@ -1094,6 +1102,7 @@ function hydrateVideos(
       ...job,
       tags: [...job.tags],
       affiliate_short_link: resolvedAffiliateLink,
+      price_min: job.price_min ?? matchedProduct?.price_min ?? null,
       thumbnail_url: fallbackThumb,
       post_image_url:
         job.media_type === "imagem"
@@ -1159,6 +1168,7 @@ export interface CreateVideoJobInput {
   tags: string[];
   affiliate_short_link?: string | null;
   sub_id?: string | null;
+  price_min?: number | null;
   feedback_notes?: string | null;
 }
 
@@ -1302,6 +1312,7 @@ export interface UpdateVideoJobPatch {
   tags?: string[];
   affiliate_short_link?: string | null;
   sub_id?: string | null;
+  price_min?: number | null;
   feedback_notes?: string | null;
   video_url?: string | null;
   scheduled_for?: string | null;
@@ -1354,6 +1365,38 @@ export async function archiveVideoJob(id: string): Promise<boolean> {
   return true;
 }
 
+function normalizePropKey(key: string): string {
+  return key
+    .trim()
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "");
+}
+
+function findPagePropertyEntry(
+  pageProps: PageObjectResponse["properties"] | null,
+  candidates: string[],
+  fallbackPattern?: RegExp,
+): [string, PageObjectResponse["properties"][string]] | null {
+  if (!pageProps) return null;
+  const entries = Object.entries(pageProps);
+  const normalizedCandidates = candidates.map(normalizePropKey);
+
+  for (const candidate of normalizedCandidates) {
+    const exact = entries.find(
+      ([key]) => normalizePropKey(key) === candidate,
+    );
+    if (exact) return exact;
+  }
+
+  if (fallbackPattern) {
+    const patternMatch = entries.find(([key]) => fallbackPattern.test(key));
+    if (patternMatch) return patternMatch;
+  }
+
+  return null;
+}
+
 export async function updateVideoJob(
   id: string,
   patch: UpdateVideoJobPatch,
@@ -1393,9 +1436,27 @@ export async function updateVideoJob(
     return null;
   }
 
+  const notion = getNotionClient();
+  let pageProps: PageObjectResponse["properties"] | null = null;
+  try {
+    const retrieved = await notion.pages.retrieve({ page_id: id });
+    if (isFullPage(retrieved)) {
+      pageProps = retrieved.properties;
+    }
+  } catch {
+    pageProps = null;
+  }
+
   const properties: UpdatePageParameters["properties"] = {};
   if (patch.title !== undefined) {
-    properties.Titulo = { title: toRichTextChunks(patch.title) };
+    const titleEntry =
+      findPagePropertyEntry(pageProps, ["Titulo", "Título"]) ??
+      (pageProps
+        ? Object.entries(pageProps).find(([, prop]) => prop.type === "title") ??
+          null
+        : null);
+    const titleKey = titleEntry?.[0] ?? "Titulo";
+    properties[titleKey] = { title: toRichTextChunks(patch.title) };
   }
   if (patch.status !== undefined) {
     properties.Status = {
@@ -1417,9 +1478,20 @@ export async function updateVideoJob(
     properties.Roteiro = { rich_text: toRichTextChunks(patch.description) };
   }
   if (patch.tags !== undefined) {
-    properties.Hashtags = {
-      rich_text: toRichTextChunks(patch.tags.join(", ")),
-    };
+    const hashtagsEntry = findPagePropertyEntry(pageProps, ["Hashtags"]);
+    if (!pageProps || hashtagsEntry) {
+      if (hashtagsEntry?.[1].type === "multi_select") {
+        properties[hashtagsEntry[0]] = {
+          multi_select: patch.tags
+            .map((t) => ({ name: t.replace(/,/g, "").trim() }))
+            .filter((item) => item.name.length > 0),
+        };
+      } else {
+        properties[hashtagsEntry?.[0] ?? "Hashtags"] = {
+          rich_text: toRichTextChunks(patch.tags.join(", ")),
+        };
+      }
+    }
   }
   if (patch.affiliate_short_link !== undefined) {
     properties["Link Afiliado"] = {
@@ -1428,6 +1500,25 @@ export async function updateVideoJob(
   }
   if (patch.sub_id !== undefined) {
     properties.SubID = { rich_text: toRichTextChunks(patch.sub_id ?? "") };
+  }
+  if (patch.price_min !== undefined) {
+    const priceEntry = findPagePropertyEntry(
+      pageProps,
+      ["Preco", "Preço", "Preco Min", "Preço Min", "Price"],
+      /^pre[cç]o|^price/i,
+    );
+    if (priceEntry) {
+      const [priceKey, priceProp] = priceEntry;
+      if (priceProp.type === "number") {
+        properties[priceKey] = { number: patch.price_min };
+      } else if (priceProp.type === "rich_text") {
+        properties[priceKey] = {
+          rich_text: toRichTextChunks(
+            patch.price_min !== null ? String(patch.price_min) : "",
+          ),
+        };
+      }
+    }
   }
   if (patch.video_url !== undefined) {
     properties["URL Midia"] = {
@@ -1440,7 +1531,6 @@ export async function updateVideoJob(
     };
   }
 
-  const notion = getNotionClient();
   let updated;
   try {
     updated = await notion.pages.update({

@@ -67,6 +67,7 @@ export interface VideoJob {
   tags: string[];
   affiliate_short_link: string | null;
   sub_id: string | null;
+  price_min?: number | null;
   feedback_notes: string | null;
   scheduled_for: string | null;
   published_at: string | null;

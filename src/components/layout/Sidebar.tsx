@@ -277,7 +277,7 @@ export function Sidebar() {
           onClick={() => setMobileNavOpen(false)}
         >
           <div
-            className="w-[220px] h-full"
+            className="w-[220px] max-w-[85vw] h-full"
             onClick={(e) => e.stopPropagation()}
           >
             {navContent(false, true)}

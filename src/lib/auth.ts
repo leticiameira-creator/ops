@@ -1,6 +1,10 @@
 export const OPS_SESSION_COOKIE = "ops_session";
 export const SESSION_MAX_AGE_SECONDS = 60 * 60 * 24 * 7; // 7 dias
 
+const HostUint8Array = new TextEncoder().encode("").constructor as new (
+  length: number,
+) => Uint8Array;
+
 export interface OpsSessionPayload {
   email: string;
   iat: number;
@@ -11,10 +15,10 @@ function getAuthSecret(): string {
   return process.env.OPS_AUTH_SECRET?.trim() ?? "";
 }
 
-function toArrayBufferBytes(bytes: Uint8Array): ArrayBuffer {
-  const copy = new Uint8Array(bytes.byteLength);
+function toHostBytes(bytes: Uint8Array): Uint8Array {
+  const copy = new HostUint8Array(bytes.byteLength);
   copy.set(bytes);
-  return copy.buffer;
+  return copy;
 }
 
 function encodeBase64Url(bytes: Uint8Array): string {
@@ -34,7 +38,7 @@ function decodeBase64Url(input: string): Uint8Array | null {
     const padLength = (4 - (normalized.length % 4)) % 4;
     const padded = normalized + "=".repeat(padLength);
     const binary = atob(padded);
-    const bytes = new Uint8Array(binary.length);
+    const bytes = new HostUint8Array(binary.length);
     for (let i = 0; i < binary.length; i += 1) {
       bytes[i] = binary.charCodeAt(i);
     }
@@ -49,7 +53,7 @@ async function importHmacKey(secret: string): Promise<CryptoKey> {
   const keyBytes = encoder.encode(secret);
   return crypto.subtle.importKey(
     "raw",
-    toArrayBufferBytes(keyBytes),
+    toHostBytes(keyBytes) as BufferSource,
     { name: "HMAC", hash: "SHA-256" },
     false,
     ["sign", "verify"],
@@ -75,7 +79,7 @@ export async function createSessionToken(email: string): Promise<string> {
   const sigBuffer = await crypto.subtle.sign(
     "HMAC",
     key,
-    toArrayBufferBytes(encoder.encode(payloadB64)),
+    toHostBytes(encoder.encode(payloadB64)) as BufferSource,
   );
   const sigB64 = encodeBase64Url(new Uint8Array(sigBuffer));
 
@@ -107,8 +111,8 @@ export async function verifySessionToken(
     const isValid = await crypto.subtle.verify(
       "HMAC",
       key,
-      toArrayBufferBytes(sigBytes),
-      toArrayBufferBytes(encoder.encode(payloadB64)),
+      toHostBytes(sigBytes) as BufferSource,
+      toHostBytes(encoder.encode(payloadB64)) as BufferSource,
     );
     if (!isValid) return null;
 
